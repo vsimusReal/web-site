@@ -1,0 +1,10 @@
+*
+!deploy/Caddyfile
+!frontend/
+frontend/*
+!frontend/package*.json
+!frontend/src/
+!frontend/public/
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts

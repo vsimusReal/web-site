@@ -17,7 +17,7 @@ func LimitAuthRequests(maxRequests int) gin.HandlerFunc {
 	counts := make(map[string]int)
 
 	return func(c *gin.Context) {
-		address := c.RemoteIP()
+		address := c.ClientIP()
 		mu.Lock()
 		now := time.Now()
 		if !now.Before(deadline) {

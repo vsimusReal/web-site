@@ -1,0 +1,91 @@
+name: nodus-server
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: teamspace
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./backend/migrations:/migrations:ro
+      - ./deploy/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U app -d teamspace && psql -U app -d teamspace -c 'SELECT 1 FROM pending_registrations LIMIT 0'"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  storage:
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: nodus_storage
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET:?}
+    volumes:
+      - files:/data
+  ml:
+    build: ./backend/ml_service
+    restart: unless-stopped
+    environment:
+      ML_API_TOKEN: ${ML_TOKEN:?}
+  mail:
+    build:
+      context: ./backend/email_service
+      dockerfile: ../../deploy/mail.Dockerfile
+    restart: unless-stopped
+    environment:
+      INTERNAL_API_TOKEN: ${MAIL_TOKEN:?}
+      GMAIL_ADDRESS: ${GMAIL_ADDRESS:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+  api:
+    build:
+      context: ./backend
+      dockerfile: ../deploy/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      mail:
+        condition: service_started
+      storage:
+        condition: service_started
+      ml:
+        condition: service_started
+    environment:
+      GIN_MODE: release
+      NODUS_BEHIND_CADDY: "true"
+      NODUS_LISTEN: ":8080"
+      DATABASE_URL: postgres://app:${DB_PASSWORD:?}@db:5432/teamspace?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?}
+      VERIFICATION_SECRET: ${VERIFICATION_SECRET:?}
+      INTERNAL_API_TOKEN: ${MAIL_TOKEN:?}
+      EMAIL_SERVICE_URL: http://mail:8000
+      MINIO_ENDPOINT: storage:9000
+      MINIO_ACCESS_KEY: nodus_storage
+      MINIO_SECRET_KEY: ${STORAGE_SECRET:?}
+      ML_SERVICE_URL: http://ml:8001/recognize
+      ML_API_TOKEN: ${ML_TOKEN:?}
+    healthcheck:
+      test: ["CMD","wget","-qO-","http://127.0.0.1:8080/db-health"]
+      interval: 5s
+      retries: 15
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+volumes:
+  database:
+  files:
+  certificates:

@@ -42,6 +42,13 @@ func main() {
 	// Создаём HTTP-сервер
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
+	// Only the internal Docker network reaches this listener. Caddy replaces X-Forwarded-For.
+	if os.Getenv("NODUS_BEHIND_CADDY") == "true" {
+		router.RemoteIPHeaders = []string{"X-Forwarded-For"}
+		if err := router.SetTrustedProxies([]string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}); err != nil {
+			log.Fatal(err)
+		}
+	}
 	router.Use(func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		for _, allowed := range strings.Split(os.Getenv("CORS_ORIGINS"), ",") {
@@ -145,7 +152,11 @@ func main() {
 	})
 
 	log.Println("Сервер запускается на порту 8080")
-	if err := router.Run("127.0.0.1:8080"); err != nil {
+	address := os.Getenv("NODUS_LISTEN")
+	if address == "" {
+		address = "127.0.0.1:8080"
+	}
+	if err := router.Run(address); err != nil {
 		log.Fatal(err)
 	}
 
